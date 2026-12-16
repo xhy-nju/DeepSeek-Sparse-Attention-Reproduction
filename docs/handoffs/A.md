@@ -1,6 +1,6 @@
-# A · Lightning Indexer 与因果 Top-k
+# 吴禹成 · Lightning Indexer 与因果 Top-k
 
-**负责范围**　核对索引投影、位置编码和多头评分，验证每个查询只能选择已经可见的位置。模块向 [B 的稀疏注意力](B.md) 提供候选下标及有效位，向 [C 的蒸馏训练](C.md) 提供可求导的原始分数。[PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1)
+**负责范围**　核对索引投影、位置编码和多头评分，验证每个查询只能选择已经可见的位置。索引器向[稀疏注意力模块](B.md)提供候选下标及有效位，向[蒸馏训练模块](C.md)提供可求导的原始分数。[PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1)
 
 ## 从分数到候选位置
 

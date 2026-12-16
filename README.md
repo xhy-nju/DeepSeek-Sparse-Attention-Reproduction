@@ -1,11 +1,11 @@
 # DeepSeek-V3.2 稀疏注意力复现
 
-| 成员代号 | 负责模块 | 主要工作 | 协作记录 |
-| --- | --- | --- | --- |
-| 负责人 | [MLA 主干与缓存](docs/MLA-Design.md)、[系统集成与实验设计](docs/DSA-Design.md) | 配置运行环境，验证压缩缓存，评审模块接口，统一实验命令，完成三种子对照实验、绘图和报告 | [项目框架](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/507a6a28c7ce5954e6498b1794b7a1b665f8c01d) · [实验集成](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/e9c6a83759d4d60a9e5f79527973a5e1c373c266) |
-| A | [Lightning Indexer 与因果 Top-k](docs/handoffs/A.md) | 用独立标量算例核对索引评分，验证因果边界、分数并列和短前缀处理 | [PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1) |
-| B | [稀疏注意力与缓存解码](docs/handoffs/B.md) | 接通索引器和 MLA，核对候选取数与聚合过程，完成 162 组数值对照 | [PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2) |
-| C | [关联检索与索引器训练](docs/handoffs/C.md) | 核对数据划分、蒸馏目标和梯度隔离，以种子 0 从头训练教师与索引器，验证两条适配分支 | [PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3) |
+| 姓名 | 学号 | 负责模块 | 主要工作 | 协作记录 |
+| --- | --- | --- | --- | --- |
+| 徐航宇 | 241250015 | 项目统筹、[MLA 主干与缓存](docs/MLA-Design.md)、[系统集成与实验设计](docs/DSA-Design.md) | 配置运行环境，验证压缩缓存，评审模块接口，统一实验命令，完成三种子对照实验、绘图和报告 | [项目框架](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/507a6a28c7ce5954e6498b1794b7a1b665f8c01d) · [实验集成](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/e9c6a83759d4d60a9e5f79527973a5e1c373c266) |
+| 吴禹成 | 241250025 | [Lightning Indexer 与因果 Top-k](docs/handoffs/A.md) | 用独立标量算例核对索引评分，验证因果边界、分数并列和短前缀处理 | [PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1) |
+| 宿圣笛 | 241250046 | [稀疏注意力与缓存解码](docs/handoffs/B.md) | 接通索引器和 MLA，核对候选取数与聚合过程，完成 162 组数值对照 | [PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2) |
+| 李昊阳 | 241250113 | [关联检索与索引器训练](docs/handoffs/C.md) | 核对数据划分、蒸馏目标和梯度隔离，以种子 0 从头训练教师与索引器，验证两条适配分支 | [PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3) |
 
 ## 研究问题与主要结果
 

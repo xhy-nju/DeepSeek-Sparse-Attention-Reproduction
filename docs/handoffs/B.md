@@ -1,6 +1,6 @@
-# B · 稀疏注意力与缓存解码
+# 宿圣笛 · 稀疏注意力与缓存解码
 
-**负责范围**　将 [A 的候选集合](A.md) 接入 MLA，核对主注意力的计算范围和缓存状态，验证稀疏路径的数值正确性。[`DSA`](../../src/mla/dsa.py) 与 [C 的训练模块](C.md) 共用 `selected_attention`，训练与解码采用相同的候选聚合规则。[PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2)
+**负责范围**　将[索引器](A.md)选出的候选集合接入 MLA，核对主注意力的计算范围和缓存状态，验证稀疏路径的数值正确性。[`DSA`](../../src/mla/dsa.py) 与[训练模块](C.md)共用 `selected_attention`，训练与解码采用相同的候选聚合规则。[PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2)
 
 ## 主注意力如何使用候选
 
