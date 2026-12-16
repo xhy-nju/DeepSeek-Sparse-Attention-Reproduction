@@ -100,5 +100,5 @@ uv run python -m benchmarks.latency --device cpu
 ## 5. 一手参考资料
 
 - [DeepSeek-V2 论文，第 2.1 节](https://arxiv.org/html/2405.04434) · 图 3、KV 联合压缩、解耦 RoPE 和缓存比较是本项目的复现依据。
-- [DeepSeek-V2 官方仓库](https://github.com/deepseek-ai/DeepSeek-V2) · 查看原项目与许可说明；仓库代码采用 MIT，模型权重受单独的模型许可约束。
+- [DeepSeek-V2 官方仓库](https://github.com/deepseek-ai/DeepSeek-V2) · DeepSeek-V2 官方代码采用 MIT 许可，模型权重受单独的模型许可约束。
 - [DeepSeek-V3 官方推理代码](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py) · 定位 `class MLA` 和 `attn_impl`，对照其 `naive` / `absorb` 运算顺序与缓存布局；该仓库的[代码许可证](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/LICENSE-CODE)为 MIT。引用实现时记录实际核对的提交号。

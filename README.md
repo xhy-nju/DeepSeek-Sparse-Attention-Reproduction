@@ -1,13 +1,11 @@
 # DeepSeek-V3.2 稀疏注意力复现
 
-| 成员代号 | 负责模块与实际工作 | 提交记录 |
-| --- | --- | --- |
-| 负责人 | 搭建项目环境，迁入 MLA 主干与缓存基线，审核各模块，集成实验入口，复跑三种子实验并整理图表和报告 | [项目框架](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/507a6a28c7ce5954e6498b1794b7a1b665f8c01d) · [实验集成](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/e9c6a83759d4d60a9e5f79527973a5e1c373c266) |
-| A | 迁入 Lightning Indexer 和因果 Top-k，核对独立算例、并列分数和可见范围 | [PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1) |
-| B | 接入稀疏注意力和缓存解码，复核候选取数的算子形状及 162 组数值对照 | [PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2) |
-| C | 迁入关联检索、稠密教师和两阶段蒸馏，核对梯度隔离并从零训练种子 0 | [PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3) |
-
-**代码与实验来源**　本仓库从[原项目的固定版本 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96)分模块迁入已有实现。小组在此基础上完成集成、复核和实验复跑。下文的指标和图表均来自[本仓库的实验版本 e9c6a83](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/tree/e9c6a83759d4d60a9e5f79527973a5e1c373c266)。
+| 成员代号 | 负责模块 | 主要工作 | 协作记录 |
+| --- | --- | --- | --- |
+| 负责人 | [MLA 主干与缓存](docs/MLA-Design.md)、[系统集成与实验设计](docs/DSA-Design.md) | 配置运行环境，验证压缩缓存，评审模块接口，统一实验命令，完成三种子对照实验、绘图和报告 | [项目框架](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/507a6a28c7ce5954e6498b1794b7a1b665f8c01d) · [实验集成](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/e9c6a83759d4d60a9e5f79527973a5e1c373c266) |
+| A | [Lightning Indexer 与因果 Top-k](docs/handoffs/A.md) | 用独立标量算例核对索引评分，验证因果边界、分数并列和短前缀处理 | [PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1) |
+| B | [稀疏注意力与缓存解码](docs/handoffs/B.md) | 接通索引器和 MLA，核对候选取数与聚合过程，完成 162 组数值对照 | [PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2) |
+| C | [关联检索与索引器训练](docs/handoffs/C.md) | 核对数据划分、蒸馏目标和梯度隔离，以种子 0 从头训练教师与索引器，验证两条适配分支 | [PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3) |
 
 ## 研究问题与主要结果
 
@@ -189,8 +187,8 @@ uv run --frozen python -m benchmarks.latency --device cpu --output-dir demo-resu
 
 ## 来源与许可
 
-- 代码、测试与实验设计来自[同一项目的原仓库](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96)。原仓库未单独授予开源许可证。迁移分工和验证步骤见 [A](docs/handoffs/A.md)、[B](docs/handoffs/B.md)、[C](docs/handoffs/C.md) 的任务说明。
+- **团队前期工作。** [项目版本 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96) 已包含本项目使用的 MLA 与 DSA 实现、测试和实验协议。该版本未单独授予开源许可证。本报告的指标和图表来自小组在[本仓库实验版本 e9c6a83](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/tree/e9c6a83759d4d60a9e5f79527973a5e1c373c266)上的完整复跑。
 - DeepSeek-AI（2025），[DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models](https://arxiv.org/html/2512.02556v1)。第 2.1 节式（1）至（4）是索引、选择和训练的主要依据，第 2.3 节讨论计算成本。对照官方 [推理实现](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/model.py)、[索引评分内核](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/kernel.py)及[模型配置](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/config.json)。该版本代码与模型权重采用 [MIT 许可](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/LICENSE)。
 - 算法依据为 DeepSeek-AI 的 *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model*（2024），第 2.1 节与附录 C 给出 MLA 的推导和完整公式。作者仓库的代码采用 MIT 许可，模型权重另有许可条款。[论文](https://arxiv.org/html/2405.04434v5) · [作者仓库与许可说明](https://github.com/deepseek-ai/DeepSeek-V2#9-license)
-- 原项目按论文实现单层算子，运算顺序对照了作者在 DeepSeek-V3 推理示例中的 `naive` 和 `absorb` 分支。该示例的显式缓存按头重复存储位置键，本项目的两种缓存均只存一份，方便单独衡量内容压缩的收益。[上游实现，提交 9b4e978](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/inference/model.py#L393-L467) · [上游代码的 MIT 许可证](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/LICENSE-CODE)
+- MLA 的运算顺序参照 DeepSeek-V3 官方推理示例中的 `naive` 和 `absorb` 分支。该示例的显式缓存按头重复存储位置键，本项目的两种缓存均只存一份，方便单独衡量内容压缩的收益。[上游实现，提交 9b4e978](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/inference/model.py#L393-L467) · [上游代码的 MIT 许可证](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/LICENSE-CODE)
 - 数值计算使用 PyTorch（BSD 风格许可证），绘图使用 Matplotlib（基于 PSF 的许可证），测试使用 pytest（MIT）。[PyTorch 许可](https://github.com/pytorch/pytorch/blob/v2.9.1/LICENSE) · [Matplotlib 许可](https://matplotlib.org/3.10.8/project/license.html) · [pytest 许可](https://docs.pytest.org/en/stable/license.html)

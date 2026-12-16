@@ -1,108 +1,36 @@
-# C 的任务说明 · 关联检索、教师训练与索引器蒸馏
+# C · 关联检索与索引器训练
 
-迁入检索数据、稠密教师、全历史预热及两条稀疏适配分支，复核监督信号与梯度隔离，并从零训练一个种子。
+**负责范围**　验证关联检索样本的构造，训练稠密教师，检查索引器预热与稀疏适配中的监督信号。以种子 0 完成单次训练和快照重载，再由负责人按相同协议汇总三个模型种子的结果。[PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3)
 
-**开始条件**　等 B 的 PR 已合入 main。B 提供稀疏计算和包导出接口，只有 A 合入时无法执行本阶段的全部测试。
+## 训练数据与监督信号
 
-请使用自己的 GitHub 账号接受[新仓库](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction)的协作者邀请。以下命令适用于 Windows PowerShell，需安装 [Git](https://git-scm.com/downloads) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+[数据生成器](../../benchmarks/retrieval.py)为每条样本抽取 64 个互异的键，独立分配 16 类值。末尾查询只含目标键和查询标记。交换目标记录与另一条异值记录的值时，查询保持不变，正确答案随之改变。这个对照检验教师能否利用记录中的值回答问题。
 
-## 1. 确认迁移范围
+[训练程序](../../benchmarks/dsa_train.py)使用 [A 的索引评分](A.md)和 [B 的候选聚合](B.md)。教师训练、预热和适配分别使用数据种子 101、102、103。验证集固定为种子 201 的 1,024 条样本，测试集采用种子 301。
 
-源代码来自 [xhy-nju/deepseek-mla-reproduction 的 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96)。只迁入下表文件，保留原文件内容。提交说明和 PR 应区分既有代码与自己完成的复核或修改。
+| 阶段 | 步数 | 优化目标与参数 |
+| --- | ---: | --- |
+| 稠密教师 | 400 | 以答案交叉熵更新 MLA 和分类头，按验证准确率选择快照 |
+| 索引器预热 | 400 | 冻结教师，以各头注意力概率的均值为目标，在全部 65 个可见位置上最小化 KL 散度 |
+| 仅适配主干 | 200 | 固定索引器参数，答案交叉熵更新 MLA 和分类头 |
+| 联合适配 | 200 | 主干与分类头仍由答案交叉熵更新，索引器由 8 个入选位置上的 KL 散度单独更新 |
 
-| 来源与目标路径相同 | 需要核查的内容 |
-| --- | --- |
-| [`benchmarks/retrieval.py`](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/benchmarks/retrieval.py) | 生成独立键值配对、交换负控、全新键表和稠密教师。 |
-| [`benchmarks/dsa_train.py`](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/benchmarks/dsa_train.py) | 训练教师、预热索引器、适配主干与索引器并保存快照。 |
-| [`tests/test_retrieval.py`](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/tests/test_retrieval.py) | 检查数据划分、查询无答案泄漏、末行与全序列梯度。 |
-| [`tests/test_distillation.py`](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/tests/test_distillation.py) | 检查 KL 方向、梯度隔离、冻结参数及快照重载。 |
+两条适配分支从同一预热快照出发，使用相同的训练样本。索引器输入和目标分布均停止梯度，集合内 KL 通过入选位置的原始分数更新索引器。候选集外的证据不参与这项损失，因此还需要对照 Hit@8 和答案准确率。
 
-统一命令行依赖后续的质量评估和计时脚本，当前直接调用 `train`。本次用种子 0 验证训练流程，正式三种子实验由负责人统一执行。
+## 复核方法
 
-## 2. 从最新 main 创建个人分支
+在仓库根目录执行。[`test_retrieval.py`](../../tests/test_retrieval.py) 与 [`test_distillation.py`](../../tests/test_distillation.py) 共 15 项，覆盖样本重放、末行与完整前向的梯度对照、KL 方向、参数冻结和快照校验。
 
-在用于存放项目的目录打开 PowerShell。首次操作时运行以下两行。已有本地副本时，直接进入新仓库根目录。
-
-```powershell
-git clone https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction.git
-Set-Location DeepSeek-Sparse-Attention-Reproduction
-```
-
-检查 `origin` 指向 `xhy-nju/DeepSeek-Sparse-Attention-Reproduction`，`git status --short` 应无输出。若有未提交改动，先保存再继续。确认提交姓名与邮箱属于本人，邮箱应与自己的 GitHub 账号关联，可使用 GitHub 提供的隐私邮箱。
-
-```powershell
-git remote -v
-git status --short
-git config user.name
-git config user.email
-```
-
-如果姓名或邮箱为空或不正确，先在本仓库使用 `git config --local user.name "本人姓名"` 和 `git config --local user.email "本人邮箱"`，将引号内的示例内容换成自己的信息。
-
-```powershell
-git switch main
-git pull --ff-only origin main
-Test-Path -LiteralPath src/mla/dsa.py
-```
-
-上一行应显示 `True`。若为 `False`，先确认仓库和前置模块是否正确。然后创建分支并安装锁定依赖。
-
-```powershell
-git switch -c codex/c-indexer-training
+```shell
 uv sync --frozen
+uv run --frozen pytest -q tests/test_retrieval.py tests/test_distillation.py
+uv run --frozen python -m benchmarks.dsa train --device cpu --seeds 0 --output-dir demo-results/C
+uv run --frozen python -m benchmarks.dsa evaluate --device cpu --seeds 0 --output-dir demo-results/C
 ```
 
-## 3. 按清单提取文件
+在 `demo-results/C/` 下核对以下结果。
 
-以下操作只读取原仓库的指定版本。`git restore` 会改写清单中的文件并暂存，请只在刚创建的干净分支上执行一次。每条命令成功后再执行下一条。
+- **验证集。** `training.csv` 共 28 条记录。第 400 步入选的教师准确率和 Hit@8 均为 100%。预热使全历史 KL 从 1.621635 降至 0.053559。第 200 步的集合内 KL 在仅适配主干和联合适配时分别为 0.034726 和 0.017011。
+- **测试集。** 评估时重载 `checkpoints/0/` 下的五份快照。筛选 `quality.csv` 中的 `split=test`、`strategy=warm`、`k=8`、`distance=all`，预热索引器命中 2,048 条，模型答对其中 2,047 条。
 
-```powershell
-git fetch --no-tags https://github.com/xhy-nju/deepseek-mla-reproduction.git 51abbf694492f6223ecd57159a2d32689f25fd96
-git restore --source=51abbf694492f6223ecd57159a2d32689f25fd96 --staged --worktree -- benchmarks/retrieval.py benchmarks/dsa_train.py tests/test_retrieval.py tests/test_distillation.py
-git diff --cached --name-status
-git diff --cached --exit-code 51abbf694492f6223ecd57159a2d32689f25fd96 -- benchmarks/retrieval.py benchmarks/dsa_train.py tests/test_retrieval.py tests/test_distillation.py
-```
-
-第一条差异检查应只列出上表 4 个路径。最后一条检查无输出表示暂存内容与源版本一致。无需合并原仓库的分支。
-
-## 4. 运行验收
-
-```powershell
-uv run pytest -q tests/test_retrieval.py tests/test_distillation.py
-uv run pytest -q
-```
-
-按本项目的合并顺序，本模块应通过 15 项测试，此时全仓库预计通过 96 项。在 CPU 上完整跑完教师 400 步、预热 400 步和两条各 200 步的适配分支。将下面的 PowerShell 代码块整体复制运行。
-
-```powershell
-@"
-from pathlib import Path
-from types import SimpleNamespace
-import torch
-from benchmarks.dsa_train import train
-
-torch.set_num_threads(3)
-torch.set_num_interop_threads(1)
-train(SimpleNamespace(device=torch.device("cpu"), seeds=[0],
-                      output_dir=Path("demo-results/C")))
-"@ | uv run python -
-```
-
-检查 `demo-results/C/training.csv` 的 28 条记录。教师入选检查点的 `accuracy` 和 `hit` 应均达到 0.90，比较 `initial` 与入选 `warm` 行的 `full_kl`，并比较 `backbone`、`joint` 在第 200 步的 `subset_kl`。快照留在 `demo-results/C/checkpoints/0/`，不得提交。注意这些都是验证指标。
-
-## 5. 提交并发起 PR
-
-检查暂存区，确认没有混入环境目录、实验输出或其他模块。测试失败时保留报错并先定位原因，提交信息按实际完成情况填写。
-
-```powershell
-git diff --cached --check
-git diff --cached --stat
-git commit -m "Migrate retrieval and verify two-stage indexer training" -m "Source: https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96"
-git push -u origin codex/c-indexer-training
-```
-
-1. 推送成功后打开[本分支的比较页面](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/compare/main...codex/c-indexer-training?expand=1)。确认目标为 `main`、来源为 `codex/c-indexer-training`，在文件列表中逐一复核路径。
-2. 点击 **Create pull request**。标题可用「C · 关联检索、教师训练与索引器蒸馏的迁移与验证」。正文附原仓库固定版本链接、本人执行的命令和实际结果。填写教师入选步数和验证准确率、预热前后的全历史 KL、两条分支的集合内 KL。说明哪项损失更新索引器，以及为什么集合内 KL 下降仍可能漏选证据。
-3. 提交 PR 后把链接发给负责人评审。若有修改意见，在同一分支修改并复测，用 `git add -- 文件路径` 只暂存相关文件，再提交并执行 `git push`，原 PR 会自动更新。遇到权限错误时先确认已接受邀请并使用正确账号登录。
-
-合并后通知负责人接入质量评估、计时、绘图和统一命令行，转交实际验证结果及尚未解决的问题。
+查看三种子[训练记录](../../results/dsa/training.csv)和[测试记录](../../results/dsa/quality.csv)时，按 `seed=0` 筛选即可逐项比较。
