@@ -1,47 +1,196 @@
-# DeepSeek Sparse Attention 复现
+# DeepSeek-V3.2 稀疏注意力复现
 
-本项目研究 DeepSeek-V3.2 的稀疏注意力（DSA）。以单层多头潜在注意力（MLA）为主干，比较不同候选选择策略对证据命中率、答案准确率、预填充与解码延迟的影响。实验使用 PyTorch、CPU 和合成数据。
-
-**代码来源与范围**　本仓库从 [xhy-nju/deepseek-mla-reproduction 的固定版本 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96) 分模块迁移已有实现并进行复核。原仓库已有完整的 DSA 实现和实验记录。下表列出本次协作的计划，实际贡献以各自的迁移、验证、问题修复与评审记录为准。
-
-## 迁移计划
-
-| 负责人 | 负责内容 | 验收依据 |
+| 成员代号 | 负责模块与实际工作 | 提交记录 |
 | --- | --- | --- |
-| 仓库负责人 | 建立项目环境，迁入 MLA 主干、缓存及基线实验，最后完成系统集成和报告 | 基线数值对照、完整测试、三种子实验及图表复核 |
-| [A](docs/handoffs/A.md) | Lightning Indexer 与因果 Top-k | 独立评分、可见范围和并列选择 |
-| [B](docs/handoffs/B.md) | 稀疏注意力、分块解码、包接口及显式掩码参考 | 同候选集合等价性、缓存行为及 162 组数值对照 |
-| [C](docs/handoffs/C.md) | 关联检索数据、稠密教师、索引器预热与稀疏适配 | 数据隔离、梯度隔离及单种子训练复跑 |
+| 负责人 | 搭建项目环境，迁入 MLA 主干与缓存基线，审核各模块，集成实验入口，复跑三种子实验并整理图表和报告 | [项目框架](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/507a6a28c7ce5954e6498b1794b7a1b665f8c01d) · [实验集成](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/commit/e9c6a83759d4d60a9e5f79527973a5e1c373c266) |
+| A | 迁入 Lightning Indexer 和因果 Top-k，核对独立算例、并列分数和可见范围 | [PR #1](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/1) |
+| B | 接入稀疏注意力和缓存解码，复核候选取数的算子形状及 162 组数值对照 | [PR #2](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/2) |
+| C | 迁入关联检索、稠密教师和两阶段蒸馏，核对梯度隔离并从零训练种子 0 | [PR #3](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/pull/3) |
 
-合并顺序为 **A → B → C → 负责人集成**。A 的索引器是 B 的依赖，B 接通的稀疏计算路径供 C 训练使用。每个模块单独提交 PR，附上实际运行的命令、结果及本人核查的内容。
+**代码与实验来源**　本仓库从[原项目的固定版本 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96)分模块迁入已有实现。小组在此基础上完成集成、复核和实验复跑。下文的指标和图表均来自[本仓库的实验版本 e9c6a83](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/tree/e9c6a83759d4d60a9e5f79527973a5e1c373c266)。
 
-## 基线复现
+## 研究问题与主要结果
 
-框架提交包含 [MLA 层](src/mla/layer.py)、[缓存](src/mla/cache.py)、[设计文档](docs/MLA-Design.md)、基线测试与实验脚本。包入口在这一阶段沿用[原 MLA 版本的导出接口](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/2d27522749f6d0921c5160f5d3b5aca3d0e7e47d/src/mla/__init__.py)，以便在索引器和 DSA 接入前独立运行。其余框架文件及依赖锁定沿用 51abbf6。
+长上下文推理时，注意力层需要保存历史信息，并在每次查询时从中取数。DeepSeek-V2 的多头潜在注意力（MLA）让多个头共享压缩后的 KV 表示。DeepSeek-V3.2 的稀疏注意力（DSA）进一步用轻量索引器筛选历史位置。本项目研究两个问题。索引器能否保留回答问题所需的证据？主注意力节省的计算能否抵消索引和取数的开销？
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Git 后，在仓库根目录运行以下命令。项目固定 Python 3.13.5、PyTorch 2.9.1、Matplotlib 3.10.8 和 pytest 8.4.2。首次安装需要联网，无需下载模型权重。
+复现范围是 [DeepSeek-V3.2 第 2.1 节](https://arxiv.org/html/2512.02556v1#S2.SS1) 的**单层组件与两阶段训练机制**。实验在 CPU 上完成，采用可精确定位证据的合成检索任务。文中准确率指末尾查询的 16 类答案准确率。
+
+- **检索质量。** 在 64 条记录及末尾查询中选取 8 个位置，预热索引器在原键测试集上的证据命中率为 100%，答案准确率为 99.82%。换用未见键向量后，两项指标分别为 98.89% 和 84.36%。
+- **执行效率。** 在单线程 CPU 上，批量为 1、前缀长 4,096、候选预算为 32 时，DSA 将预填充中位耗时从 381.530 ms 降至 270.294 ms，速比为 1.41。八组配置中，DSA 的单步解码中位耗时均高于稠密 MLA。
+
+[设计与实验协议](docs/DSA-Design.md) · [核心代码](src/mla/) · [测试](tests/) · [实验入口](benchmarks/dsa.py) · [原始记录](results/dsa/)
+
+## 复现方法
+
+### 从稠密 MLA 到 DSA
+
+输入形状为 `[B,T,D]`。对位置 $s$，MLA 存储归一化的 KV 潜向量 $c_s$ 和共享位置键 $k^R_s$。查询下投影经 RMSNorm 后得到 $z_t^Q$，供主查询与索引查询共用。主分支位置向量使用相邻维度配对的 RoPE，索引分支的查询与键将前 $p$ 维分为两半，按对应维度配对旋转。两支按绝对位置编码，分块追加时从缓存有效长度继续计数。[MLA 投影](src/mla/layer.py) · [Lightning Indexer](src/mla/indexer.py)
+
+对每个查询 $t$，索引器从 $z_t^Q$ 得到多头查询，从输入得到经 LayerNorm 的共享索引键，并预测可正可负的头权重 $g$。按论文式（1）和官方实现的缩放约定，先逐头点积取 ReLU，再加权求和。
+
+$$
+I_{t,s}=\frac{1}{\sqrt{H_I d_I}}
+\sum_{j=1}^{H_I}g_{t,j}\operatorname{ReLU}((q^I_{t,j})^\top k^I_s),
+\qquad S_t=\operatorname{TopK}_{s\le t}(I_{t,s}).
+$$
+
+位置从 0 开始，查询可选自身。每行选择 $\min(k,t+1)$ 个不同位置，并列时优先较早位置。主注意力所有头共用 $S_t$，各头在这个集合内重新打分和归一化。令 $U_{K,h},U_{V,h}$ 为第 $h$ 个头的上投影矩阵。利用矩阵乘法结合律，可以先变换查询，只读取入选的共享潜向量与位置键。
+
+$$
+\ell_{t,h,s}=\frac{(U_{K,h}^\top q^C_{t,h})^\top c_s+(q^R_{t,h})^\top k^R_s}
+{\sqrt{d_k+p}},\qquad
+o_{t,h}=U_{V,h}\sum_{s\in S_t}\operatorname{softmax}_{s\in S_t}(\ell_{t,h,s})\,c_s .
+$$
+
+[执行路径](src/mla/dsa.py)在计算主分数前取出候选，按头拼接结果后做输出投影。[参考路径](benchmarks/dsa_verify.py)展开所有头的 K/V，先计算完整分数，再施加相同的选择掩码。两条路径的差异用于检查计算正确性。将稀疏输出与**未施加选择掩码的稠密输出**比较，则衡量删减候选造成的近似误差。
+
+### 索引器怎样学会检索
+
+每条序列包含 64 个键各异的键值对和一个末尾查询。每次重新随机分配 16 类值，查询只含目标键与查询标记。测试集包含 2,048 条新组合，验证集包含 1,024 条独立样本。另换一套全新的键向量，保留每条样本的键编号、位置和值，测试模型对未见键的泛化。[数据与教师](benchmarks/retrieval.py) · [训练与检查点](benchmarks/dsa_train.py)
+
+1. **稠密教师。** 用答案交叉熵训练单层 MLA 和线性分类头 400 步，选验证准确率最高的快照。只监督末行，所有记录参与 KV 投影。真记录的位置只用于评估。
+2. **稠密预热。** 冻结教师，先对各头的注意力概率取平均得到 $p$，再最小化 $D_{\mathrm{KL}}(p\parallel\operatorname{softmax}(I))$。索引器在 65 个可见位置上训练 400 步，选验证 KL 最低的快照。
+3. **稀疏适配。** 从同一预热快照出发，两条分支用同样的样本和 $k=8$ 各训练 200 步。第一条只用答案交叉熵更新主干与分类头。第二条再用独立优化器更新索引器，监督信号为当前稀疏主干在入选集合内的平均注意力概率。索引输入和软标签均停止梯度。集合内 KL 只衡量入选位置之间的分布差异。
+
+论文使用语言建模目标和长上下文继续预训练。这里用答案交叉熵代替语言建模损失，保留两阶段的监督关系和梯度隔离。实验使用基础 RoPE 和 FP32，省去用于低精度计算的共同正交变换与 FP8 量化。没有加载官方模型权重。
+
+## 环境与运行
+
+项目通过 uv 锁定 Python 3.13.5、PyTorch 2.9.1 CPU、Matplotlib 3.10.8 和 pytest 8.4.2。首次安装需获取依赖，数据由固定种子生成。若已有本地副本，在仓库根目录从 `uv sync` 开始执行。[uv 安装说明](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```shell
+git clone https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction.git
+cd DeepSeek-Sparse-Attention-Reproduction
 uv sync --frozen
-uv run pytest -q
-uv run python -m benchmarks.verify --device cpu --output-dir demo-results/mla
+uv run --frozen pytest -q
+uv run --frozen python -m benchmarks.dsa verify --device cpu --output-dir demo-results/dsa
 ```
 
-框架阶段在 CPU 上通过 53 项测试。以完整显式前向为参考，显式缓存和潜向量缓存各通过 42 组 FP32 数值对照，最大输出绝对误差为 `7.153e-7`。分模块合入后测试数量会增加。缓存与延迟实验可单独运行。
+数值验证无需训练。要生成完整报告所用的三个种子的模型、质量对照和性能记录，按顺序执行以下命令。
 
 ```shell
-uv run python -m benchmarks.cache --device cpu --output-dir demo-results/mla
-uv run python -m benchmarks.latency --device cpu --output-dir demo-results/mla
+uv run --frozen python -m benchmarks.dsa train --device cpu --seeds 0 1 42 --output-dir demo-results/dsa
+uv run --frozen python -m benchmarks.dsa evaluate --device cpu --seeds 0 1 42 --output-dir demo-results/dsa
+uv run --frozen python -m benchmarks.dsa profile --device cpu --output-dir demo-results/dsa
+uv run --frozen python -m benchmarks.dsa plot --output-dir demo-results/dsa
 ```
 
-## 最终集成
+- 快速验收时，训练和评估均可改为 `--seeds 0`，计时加 `--quick` 只跑一个合成配置。建议各阶段统一使用 `--output-dir demo-results/quick`，与完整实验分开。完整计时需要种子 0 的预热快照。
+- `train` 在输出目录下生成 `checkpoints/`。评估前校验配置、权重标识和快照关系。仓库只归档 CSV 和图表。用 `uv run --frozen python -m benchmarks.dsa plot` 可以从 `results/dsa/` 中的 CSV 直接重绘三张图。
+- 本次实验在 Windows 11、Intel Core i9-14900HX 上以 FP32 运行。训练和质量评估使用 3 个算子内线程，计时与数值验证使用 1 个。算子间线程数均为 1。CSV 的 `git_commit` 和 `git_dirty` 记录运行时的代码版本和工作区状态。
 
-C 合并后，仓库负责人从同一来源版本接入 `benchmarks/dsa_quality.py`、`benchmarks/dsa_profile.py`、`benchmarks/dsa_plot.py`、`benchmarks/dsa.py` 和 `tests/test_experiments.py`。统一入口依赖这几组文件，框架阶段只提供上面的基线命令。
+## 实验结果
 
-按[原实验协议](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/docs/DSA-Design.md)复核训练、质量与性能。负责人整理 `docs/DSA-Design.md`、`results/` 及最终 README，区分原仓库归档与本仓库复跑结果，保留来源版本、设备和测量条件。训练快照及临时输出留在本地。
+### 1. 候选选择和增量解码是否正确
 
-## 论文与实现参考
+**100 项测试全部通过。** [独立标量算例](tests/test_indexer.py)给出带符号的两头评分 `[1, −0.5, 0, 1.5]`。位置 2 查询时，可见范围排除分数最高的未来键，预算为 2 时选中位置 0 和 2。[算子追踪](tests/test_dsa.py)显示，解码时索引器扫描 43 个位置，主注意力的两项打分和一次值聚合均仅覆盖选中的 5 个位置。测试还覆盖并列、填充、后缀扰动、越界和异常后续写。
 
-- DeepSeek-AI（2025），[DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models](https://arxiv.org/html/2512.02556v1#S2.SS1)。第 2.1 节给出 DSA 的索引、选择和训练方法。官方[推理代码](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/main/inference/model.py)与模型权重采用 [MIT 许可](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/main/LICENSE)。
-- DeepSeek-AI（2024），[DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model](https://arxiv.org/html/2405.04434v5#S2.SS1)。第 2.1 节与附录 C 给出 MLA 的推导。[官方仓库](https://github.com/deepseek-ai/DeepSeek-V2#9-license)的代码采用 MIT 许可，模型权重受单独许可条款约束。
-- 迁移来源及其他依赖说明详见[原项目的来源与许可](https://github.com/xhy-nju/deepseek-mla-reproduction/blob/51abbf694492f6223ecd57159a2d32689f25fd96/README.md#来源与许可)。
+[162 组 FP32 对照](results/dsa/verify.csv)覆盖种子 0、1、42，批大小 1、2，长度 1、17、128，预算取去重后的 `{1, 8, T, T+1}`。比较整段、逐 token 和两种混合切分的所有位置，候选集合全部与稳定排序参考一致。下表为最大绝对误差，逐元素判据为 `rtol=1e-4, atol=1e-5`。
+
+| 对照 | 组数 | 主分数 | 注意力概率 | 层输出 |
+| --- | ---: | ---: | ---: | ---: |
+| 取数路径与同集合掩码参考 | 162 | 9.09e−7 | 2.09e−7 | 1.07e−6 |
+| 其中全选路径与稠密 MLA | 90 | — | — | 7.15e−7 |
+
+### 2. 索引器是否学到了检索
+
+检索配置为隐藏维度 128、4 个主头、内容键和值各 16 维、查询和 KV 秩均为 48、旋转维度 8。索引器使用 4 个 32 维头。三组模型复用同一份验证集与测试集，以下“均值 ± 样本标准差”以模型种子为统计单位。配对差值先在每个种子内按相同样本计算，再跨种子汇总。
+
+[训练日志](results/dsa/training.csv)记录第 0 步和之后每 50 步的验证指标。种子 0、1、42 的教师分别在第 400、400、350 步入选，验证准确率均超过 99.8%，注意力前 8 位全部包含真记录。保持查询和记录位置不变，将真记录与另一条异值记录交换值后，三个种子分别有 1,022、1,021、1,021 条样本在交换前后均答对，分母均为 1,024。预热期间教师权重标识保持不变。[末行与全序列的梯度对照](tests/test_retrieval.py) · [独立 KL 与梯度隔离测试](tests/test_distillation.py)
+
+| 模型种子 | 验证集全历史 KL，初始 → 预热 | 测试 Hit@8，初始 → 预热 | 预热后保留质量 | 预热后准确率 | 稠密准确率 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.622 → 0.054 | 7.86% → 100% | 70.58% | 99.95% | 99.95% |
+| 1 | 3.301 → 0.042 | 14.65% → 100% | 96.23% | 99.66% | 99.66% |
+| 42 | 0.953 → 0.040 | 14.16% → 100% | 54.41% | 99.85% | 99.80% |
+
+三个预设目标均达到。各自的验证 KL 下降 **95.83%～98.73%**，高于 20% 目标。测试 Hit@8 提高 **87.78 ± 3.79 个百分点**，高于 10 个百分点目标。预热后的答案准确率与稠密教师相差 **+0.016 ± 0.028 个百分点**，在 5 个百分点容限内。三个种子合计只多答对一道，数据支持两者在当前任务上表现接近。
+
+![CPU FP32 训练的教师验证表现、索引器全历史 KL 及两条适配分支的集合内 KL，误差棒为三个模型种子的样本标准差](results/dsa/training.png)
+
+### 3. 选哪些位置、选多少个位置
+
+每个种子固定同一份教师权重，在 2,048 条测试样本上比较不同策略。64 条记录和末尾查询组成 65 个可选位置。预算为 8 时，查询自身是否入选由选择策略决定。索引器按分数选择前 8 个位置，随机策略无放回抽取 8 个位置，真记录的理论命中率为 $8/65$。最近策略始终选中查询自身和最近 7 条记录。教师 Top-k 需要计算稠密注意力，给出该预算下可保留的教师概率质量上界。[评估实现](benchmarks/dsa_quality.py) · [分种子、预算和距离记录](results/dsa/quality.csv)
+
+| 策略 | 证据命中率（%） | 保留质量（%） | 答案准确率（%） | 输出相对误差（%） |
+| --- | ---: | ---: | ---: | ---: |
+| 稠密 MLA，全选 65 个位置 | 100.00 | 100.00 | 99.80 ± 0.15 | 0 |
+| 均匀随机 | 11.67 | 12.12 ± 0.36 | 17.01 ± 0.27 | 115.82 ± 1.99 |
+| 最近位置 | 11.82 | 15.59 ± 0.68 | 17.19 ± 0.22 | 97.42 ± 2.21 |
+| 初始索引器 | 12.22 ± 3.79 | 12.38 ± 2.32 | 17.24 ± 3.56 | 117.18 ± 6.23 |
+| **预热索引器** | **100.00** | **73.74 ± 21.09** | **99.82 ± 0.15** | **7.95 ± 5.12** |
+| 教师 Top-k | 100.00 | 74.82 ± 20.67 | 99.82 ± 0.15 | 7.17 ± 4.92 |
+
+保留质量是原教师平均注意力在候选集合上的概率之和。相对误差按样本计算层输出差的 L2 范数与同一主干稠密输出范数之比，再取均值。各策略命中率无跨种子变化时省略零标准差。随机策略在所有种子上使用相同位置排列。
+
+**预算影响。** 预热索引器在 $k=1$ 时已能找回 99.69% 的真记录，平均保留质量为 50.48%。增加到 8 个候选后，命中率达到 100%，保留质量升到 73.74%。在 $k=16$ 和 $k=32$ 时，保留质量进一步升至 82.74% 和 92.27%，而答案准确率分别为 99.80% 和 99.79%。全选时所有策略均恢复稠密模型的答对数。
+
+![CPU FP32 下五种选择策略在六档预算上的证据命中率、保留质量与答案准确率，误差棒为三个模型种子的样本标准差](results/dsa/quality.png)
+
+**检索距离。** 距离是末尾查询与真记录的下标差。最远的 492 条样本上，预热索引器全部命中，最近策略无法选中目标记录，准确率为 6.17%。各栏为三种子均值。
+
+| 距离 | 样本数 | 最近策略准确率 | 预热准确率 | 换键后预热 Hit@8 | 换键后预热准确率 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1～16 | 558 | 46.71% | 99.76% | 98.45% | 84.77% |
+| 17～32 | 507 | 6.18% | 99.80% | 99.01% | 83.89% |
+| 33～48 | 491 | 6.04% | 99.80% | 99.05% | 84.18% |
+| 49～64 | 492 | 6.17% | 99.93% | 99.12% | 84.55% |
+
+### 4. 稀疏适配是否带来额外收益
+
+| 配置 | 验证集集合内 KL | 原键测试准确率 | 换键 Hit@8 | 换键准确率 | 原键候选替换率 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 预热后直接推理 | 0.0450 ± 0.0182 | 99.82 ± 0.15% | 98.89 ± 0.44% | 84.36 ± 1.45% | 0% |
+| 仅适配主干 | 0.0421 ± 0.0171 | 100% | 98.89 ± 0.44% | 86.08 ± 0.73% | 2.57 ± 0.38% |
+| 分别适配主干与索引器 | 0.0166 ± 0.0030 | 100% | 98.06 ± 1.73% | 85.56 ± 0.92% | 11.63 ± 2.23% |
+
+冻结索引器时，主干提供的查询潜向量仍随训练改变，因此候选也会改变。进一步训练索引器降低了**原键验证集**上的集合内 KL，但与仅适配主干相比，在原键测试集上没有增加答对数，在换键测试集上准确率反而低 **0.52 ± 0.20 个百分点**。集合内 KL 无法惩罚已漏掉的真记录，这组实验未观察到继续优化索引器对答案准确率的额外收益。
+
+预热行的集合内 KL 取自适配分支第 0 步，两条分支的起始权重相同。换键后，稠密教师的准确率也降到 **81.75 ± 2.34%**。将三个种子的预测合并，预热索引器命中时答对 5,182/6,076（85.29%），漏选时答对 1/68（1.47%）。换键后的多数错误发生在已找到证据的样本上，检索命中并不能保证主注意力和分类头读出正确答案。`quality.csv` 中的 `correct_hit`、`correct_miss` 和条件准确率可按组复算，空分组的准确率留空。
+
+### 5. 计算量减少能否换来速度
+
+[性能实验](benchmarks/dsa_profile.py)用同一份 MLA 权重与输入比较稠密潜向量路径和 DSA。合成配置使用隐藏维度 256、8 个主头、内容键和值各 32 维、查询和 KV 秩均为 64、旋转维度 16。索引器仍为 4 个 32 维头。最后一行另用种子 0 的预热模型与固定测试样本。
+
+每轮先重置缓存，按 128 个位置分块计时整个前缀，再计时追加一个 token。两条路径交替执行，预热 10 轮后各采样 50 轮。DSA 计时包含索引、选择和取数。下表为**中位数 / P90**，单位 ms。[1,600 个原始计时样本与工作区记录](results/dsa/profile.csv)
+
+| 批量 | 前缀长度 | 预算 | MLA 预填充 | DSA 预填充 | MLA 解码 | DSA 解码 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 128 | 32 | 1.244 / 1.371 | 2.022 / 2.149 | 0.264 / 0.298 | 0.564 / 0.657 |
+| 1 | 512 | 32 | 8.019 / 8.532 | 10.809 / 11.772 | 0.301 / 0.362 | 0.591 / 0.730 |
+| 1 | 1024 | 32 | 29.323 / 30.482 | 33.302 / 34.186 | 0.439 / 0.500 | 0.744 / 0.887 |
+| 1 | 4096 | 32 | 381.530 / 439.154 | 270.294 / 308.726 | 0.812 / 1.065 | 1.021 / 1.251 |
+| 1 | 1024 | 8 | 31.607 / 33.345 | 26.978 / 29.135 | 0.489 / 0.635 | 0.766 / 1.044 |
+| 1 | 1024 | 128 | 30.994 / 33.174 | 51.405 / 53.258 | 0.454 / 0.539 | 0.847 / 1.164 |
+| 4 | 1024 | 32 | 120.481 / 124.956 | 128.006 / 134.372 | 0.835 / 1.023 | 1.140 / 1.413 |
+| 1 | 64 | 8 | 0.581 / 0.679 | 1.174 / 1.304 | 0.342 / 0.417 | 0.750 / 0.838 |
+
+**预填充。** 当 $B=1,P=4096,k=32$ 时，主注意力每头的有效位置对从 8,390,656 个降到 130,576 个，占原来的 1.56%。计入短前缀的填充后实际计算 131,072 个槽位。两条路径预填充中位数之比为 $381.530/270.294\approx1.41$。同一批量和预算下，前缀长度为 128、512 和 1,024 时，稠密路径均更快。
+
+**单步解码。** 在 4,096 个位置之后追加一个 token，主注意力只需读取 4,097 个可见位置中的 32 个，索引器仍需扫描全部索引键。一次独立诊断中，索引评分、Top-k 和取数分别耗时 0.157、0.204 和 0.035 ms。该配置的 DSA 解码中位数为 1.021 ms，高于稠密路径的 0.812 ms。诊断在正式计时之外执行，分项耗时与上表的中位数来自不同轮次。
+
+**缓存成本。** 每层每样本每位置，稠密 MLA 存储 $4(64+16)=320$ 字节，DSA 另存 32 维索引键，合计 **448 字节，增加 40%**。检索模型对应 224 和 352 字节。空、半满、写满和重置时，实际底层存储与预留容量公式逐点一致。未来查询仍可能选择任意历史位置，预算 $k$ 不限制长期缓存长度。
+
+**工作区与测量边界。** 长度 4,096 的最后一个预填充块中，索引分数占 2 MiB，取出的潜向量与位置副本共 1.25 MiB，下标和有效位共 36 KiB。上述数值为各张量的逻辑字节数，生命周期可能重叠。索引器对整段序列评分的时间复杂度仍为 $O(P^2)$。在 $B=1,P=1024$ 的三组预算实验中，相同稠密路径的预填充中位数介于 29.323 和 31.607 ms 之间。因此只在同一组内比较速比，结论限于本机 PyTorch CPU 实现。
+
+![单线程 CPU FP32 下预填充、单步解码的中位数和 P90，以及解码后的缓存占用](results/dsa/profile.png)
+
+## MLA 基线与复核入口
+
+[MLA 基线实验](docs/MLA-Design.md)对照两种等价的缓存设计。单头双 token 的 [FP64 标量参考](tests/test_reference.py)与张量实现的最大绝对误差为 1.11e−16。[84 组 FP32 对照](results/verify.csv)全部通过，最大绝对误差为 7.15e−7。显式路径每位置存储 8 头的内容键和值及一份位置键，合计 2,112 字节。潜向量缓存将其压缩至 320 字节，节省 84.85%。[52 组缓存记录](results/cache.csv)与理论字节数均一致。[缓存曲线](results/cache.png)
+
+在批量 1、前缀长度 1,024 下，压缩后单步解码中位数从 0.782 ms 降至 0.651 ms，预填充则从 45.351 ms 增至 55.255 ms。这里整段处理前缀，第 5 节的 DSA 对照按 128 个位置分块处理，两个实验各自使用配对的基线。[原始延迟](results/latency.csv) · [延迟图](results/latency.png)
+
+```shell
+uv run --frozen python -m benchmarks.verify --device cpu --output-dir demo-results/mla
+uv run --frozen python -m benchmarks.cache --device cpu --output-dir demo-results/mla
+uv run --frozen python -m benchmarks.latency --device cpu --output-dir demo-results/mla
+```
+
+## 来源与许可
+
+- 代码、测试与实验设计来自[同一项目的原仓库](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96)。原仓库未单独授予开源许可证。迁移分工和验证步骤见 [A](docs/handoffs/A.md)、[B](docs/handoffs/B.md)、[C](docs/handoffs/C.md) 的任务说明。
+- DeepSeek-AI（2025），[DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models](https://arxiv.org/html/2512.02556v1)。第 2.1 节式（1）至（4）是索引、选择和训练的主要依据，第 2.3 节讨论计算成本。对照官方 [推理实现](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/model.py)、[索引评分内核](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/kernel.py)及[模型配置](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/config.json)。该版本代码与模型权重采用 [MIT 许可](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/LICENSE)。
+- 算法依据为 DeepSeek-AI 的 *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model*（2024），第 2.1 节与附录 C 给出 MLA 的推导和完整公式。作者仓库的代码采用 MIT 许可，模型权重另有许可条款。[论文](https://arxiv.org/html/2405.04434v5) · [作者仓库与许可说明](https://github.com/deepseek-ai/DeepSeek-V2#9-license)
+- 原项目按论文实现单层算子，运算顺序对照了作者在 DeepSeek-V3 推理示例中的 `naive` 和 `absorb` 分支。该示例的显式缓存按头重复存储位置键，本项目的两种缓存均只存一份，方便单独衡量内容压缩的收益。[上游实现，提交 9b4e978](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/inference/model.py#L393-L467) · [上游代码的 MIT 许可证](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/LICENSE-CODE)
+- 数值计算使用 PyTorch（BSD 风格许可证），绘图使用 Matplotlib（基于 PSF 的许可证），测试使用 pytest（MIT）。[PyTorch 许可](https://github.com/pytorch/pytorch/blob/v2.9.1/LICENSE) · [Matplotlib 许可](https://matplotlib.org/3.10.8/project/license.html) · [pytest 许可](https://docs.pytest.org/en/stable/license.html)
