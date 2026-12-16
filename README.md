@@ -28,8 +28,8 @@
 
 $$
 I_{t,s}=\frac{1}{\sqrt{H_I d_I}}
-\sum_{j=1}^{H_I}g_{t,j}\operatorname{ReLU}((q^I_{t,j})^\top k^I_s),
-\qquad S_t=\operatorname{TopK}_{s\le t}(I_{t,s}).
+\sum_{j=1}^{H_I}g_{t,j}\,\mathrm{ReLU}((q^I_{t,j})^\top k^I_s),
+\qquad S_t=\mathrm{TopK}_{s\le t}(I_{t,s}).
 $$
 
 位置从 0 开始，查询可选自身。每行选择 $\min(k,t+1)$ 个不同位置，并列时优先较早位置。主注意力所有头共用 $S_t$，各头在这个集合内重新打分和归一化。令 $U_{K,h},U_{V,h}$ 为第 $h$ 个头的上投影矩阵。利用矩阵乘法结合律，可以先变换查询，只读取入选的共享潜向量与位置键。
@@ -37,7 +37,7 @@ $$
 $$
 \ell_{t,h,s}=\frac{(U_{K,h}^\top q^C_{t,h})^\top c_s+(q^R_{t,h})^\top k^R_s}
 {\sqrt{d_k+p}},\qquad
-o_{t,h}=U_{V,h}\sum_{s\in S_t}\operatorname{softmax}_{s\in S_t}(\ell_{t,h,s})\,c_s .
+o_{t,h}=U_{V,h}\sum_{s\in S_t}\mathrm{softmax}_{s\in S_t}(\ell_{t,h,s})\,c_s .
 $$
 
 [执行路径](src/mla/dsa.py)在计算主分数前取出候选，按头拼接结果后做输出投影。[参考路径](benchmarks/dsa_verify.py)展开所有头的 K/V，先计算完整分数，再施加相同的选择掩码。两条路径的差异用于检查计算正确性。将稀疏输出与**未施加选择掩码的稠密输出**比较，则衡量删减候选造成的近似误差。
@@ -47,7 +47,7 @@ $$
 每条序列包含 64 个键各异的键值对和一个末尾查询。每次重新随机分配 16 类值，查询只含目标键与查询标记。测试集包含 2,048 条新组合，验证集包含 1,024 条独立样本。另换一套全新的键向量，保留每条样本的键编号、位置和值，测试模型对未见键的泛化。[数据与教师](benchmarks/retrieval.py) · [训练与检查点](benchmarks/dsa_train.py)
 
 1. **稠密教师。** 用答案交叉熵训练单层 MLA 和线性分类头 400 步，选验证准确率最高的快照。只监督末行，所有记录参与 KV 投影。真记录的位置只用于评估。
-2. **稠密预热。** 冻结教师，先对各头的注意力概率取平均得到 $p$，再最小化 $D_{\mathrm{KL}}(p\parallel\operatorname{softmax}(I))$。索引器在 65 个可见位置上训练 400 步，选验证 KL 最低的快照。
+2. **稠密预热。** 冻结教师，先对各头的注意力概率取平均得到 $p$，再最小化 $D_{\mathrm{KL}}(p\parallel\mathrm{softmax}(I))$。索引器在 65 个可见位置上训练 400 步，选验证 KL 最低的快照。
 3. **稀疏适配。** 从同一预热快照出发，两条分支用同样的样本和 $k=8$ 各训练 200 步。第一条只用答案交叉熵更新主干与分类头。第二条再用独立优化器更新索引器，监督信号为当前稀疏主干在入选集合内的平均注意力概率。索引输入和软标签均停止梯度。集合内 KL 只衡量入选位置之间的分布差异。
 
 论文使用语言建模目标和长上下文继续预训练。这里用答案交叉熵代替语言建模损失，保留两阶段的监督关系和梯度隔离。实验使用基础 RoPE 和 FP32，省去用于低精度计算的共同正交变换与 FP8 量化。没有加载官方模型权重。
@@ -187,7 +187,6 @@ uv run --frozen python -m benchmarks.latency --device cpu --output-dir demo-resu
 
 ## 来源与许可
 
-- **团队前期工作。** [项目版本 51abbf6](https://github.com/xhy-nju/deepseek-mla-reproduction/tree/51abbf694492f6223ecd57159a2d32689f25fd96) 已包含本项目使用的 MLA 与 DSA 实现、测试和实验协议。该版本未单独授予开源许可证。本报告的指标和图表来自小组在[本仓库实验版本 e9c6a83](https://github.com/xhy-nju/DeepSeek-Sparse-Attention-Reproduction/tree/e9c6a83759d4d60a9e5f79527973a5e1c373c266)上的完整复跑。
 - DeepSeek-AI（2025），[DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models](https://arxiv.org/html/2512.02556v1)。第 2.1 节式（1）至（4）是索引、选择和训练的主要依据，第 2.3 节讨论计算成本。对照官方 [推理实现](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/model.py)、[索引评分内核](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/kernel.py)及[模型配置](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/config.json)。该版本代码与模型权重采用 [MIT 许可](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/LICENSE)。
 - 算法依据为 DeepSeek-AI 的 *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model*（2024），第 2.1 节与附录 C 给出 MLA 的推导和完整公式。作者仓库的代码采用 MIT 许可，模型权重另有许可条款。[论文](https://arxiv.org/html/2405.04434v5) · [作者仓库与许可说明](https://github.com/deepseek-ai/DeepSeek-V2#9-license)
 - MLA 的运算顺序参照 DeepSeek-V3 官方推理示例中的 `naive` 和 `absorb` 分支。该示例的显式缓存按头重复存储位置键，本项目的两种缓存均只存一份，方便单独衡量内容压缩的收益。[上游实现，提交 9b4e978](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/inference/model.py#L393-L467) · [上游代码的 MIT 许可证](https://github.com/deepseek-ai/DeepSeek-V3/blob/9b4e9788e4a3a731f7567338ed15d3ec549ce03b/LICENSE-CODE)

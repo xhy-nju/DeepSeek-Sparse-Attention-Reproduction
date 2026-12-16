@@ -60,7 +60,7 @@ DSA 实验按模块组织。[索引器](handoffs/A.md)负责选取因果候选�
 $$
 I_{t,s}=\frac{1}{\sqrt{H_I d_I}}
 \sum_{j=1}^{H_I} g_{t,j}\,
-\operatorname{ReLU}\!\left((q^I_{t,j})^\top k^I_s\right).
+\mathrm{ReLU}\!\left((q^I_{t,j})^\top k^I_s\right).
 $$
 
 逐头点积先过 ReLU，再乘头权重并求和。公共正系数会影响蒸馏所用的 softmax 分布，训练与推理均保留。官方还对查询和键施加相同的归一化 Hadamard 变换，再量化为 FP8。共同的正交变换在精确算术下保持点积，FP32 实验省去该变换与量化，量化舍入引起的候选变化超出本次验证范围。[官方索引器与旋转函数](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/model.py) · [官方评分内核](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/blob/a7e62ac04ecb2c0a54d736dc46601c5606cf10a6/inference/kernel.py)
@@ -76,7 +76,7 @@ $$
 \frac{(U_{K,h}^{\top}q^C_{t,h})^\top c_s+(q^R_{t,h})^\top k^R_s}
 {\sqrt{d_k+p}},\qquad
 o_{t,h}=U_{V,h}\sum_{s\in S_t}
-\operatorname{softmax}_{s\in S_t}(\ell_{t,h,s})\,c_s .
+\mathrm{softmax}_{s\in S_t}(\ell_{t,h,s})\,c_s .
 $$
 
 最后拼接各头并做输出投影。稀疏路径按查询块处理长序列，控制索引分数和候选副本的峰值大小。全历史索引评分与候选上的主注意力分别计量。主注意力的打分张量应为 `[B,H,Q,K]`，历史潜向量始终按头共享。
@@ -118,8 +118,8 @@ $$
 
 $$
 p_{t,s}=\frac{1}{H}\sum_{h=1}^{H}a_{t,h,s},\qquad
-\mathcal L_{\rm warm}=\frac{1}{|\mathcal Q|}
-\sum_{t\in\mathcal Q}D_{\rm KL}\!\left(p_{t,:}\,\middle\|\,\operatorname{softmax}(I_{t,:})\right).
+\mathcal L_{\mathrm{warm}}=\frac{1}{|\mathcal Q|}
+\sum_{t\in\mathcal Q}D_{\mathrm{KL}}\!\left(p_{t,:}\parallel\mathrm{softmax}(I_{t,:})\right).
 $$
 
 $\mathcal Q$ 为批中受监督的查询集合。对每个有效位置计算 `p * (log(p) - log_softmax(I))`，零概率项贡献取零，先沿位置求和再对查询取平均。教师置于评估模式且参数冻结，保存索引器第 0 步快照，优化器只包含索引器参数。每次验证都记录全历史 KL、Hit@8、保留的注意力质量与答案准确率。按最低验证 KL 选择预热检查点。
@@ -134,13 +134,13 @@ $\mathcal Q$ 为批中受监督的查询集合。对每个有效位置计算 `p 
 | 仅适配主干 | 答案交叉熵 | 参数冻结 | 估计主模型适应稀疏计算的收益 |
 | 分别适配主干与索引器 | 答案交叉熵 | 候选集合内的 KL | 估计继续优化索引器的增量收益 |
 
-每一步先用当前索引器确定 $S_t$。当前稀疏主干在 $S_t$ 上逐头重新做 softmax，按头平均得到 $p^{\rm sp}_{t,S_t}$。以该分布为停止梯度的监督信号，
+每一步先用当前索引器确定 $S_t$。当前稀疏主干在 $S_t$ 上逐头重新做 softmax，按头平均得到 $p^{\mathrm{sp}}_{t,S_t}$。以该分布为停止梯度的监督信号，
 
 $$
-\mathcal L_{\rm sparse}^{I}=
+\mathcal L_{\mathrm{sparse}}^{I}=
 \frac{1}{|\mathcal Q|}\sum_{t\in\mathcal Q}
-D_{\rm KL}\!\left(\operatorname{stopgrad}(p^{\rm sp}_{t,S_t})
-\,\middle\|\,\operatorname{softmax}(I_{t,S_t})\right).
+D_{\mathrm{KL}}\!\left(\mathrm{stopgrad}(p^{\mathrm{sp}}_{t,S_t})
+\parallel\mathrm{softmax}(I_{t,S_t})\right).
 $$
 
 索引器接收 `x.detach()` 和 `z_q.detach()`。主干只使用离散下标与布尔有效位。索引器从带梯度的评分中收集入选分数，使用独立优化器更新。两项损失分别反向检查，答案损失只更新主干和分类头，索引损失只更新索引器。冻结索引器参数时，上游查询投影仍可随主干变化，需同步记录候选变化率。
